@@ -1,0 +1,39 @@
+name: Verify game
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  gameplay:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [chromium, webkit]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+      - run: npm ci
+      - run: node tests/saves.mjs
+      - run: npm run build
+      - run: git diff --exit-code -- docs
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install playwright==1.58.0
+      - run: python -m playwright install --with-deps ${{ matrix.engine }}
+      - name: Play and verify all levels
+        run: python tests/gameplay.py --engine ${{ matrix.engine }} ${{ matrix.engine == 'chromium' && '--touch' || '' }}
+      - name: Verify audio, ads and mobile input
+        if: matrix.engine == 'chromium'
+        run: python tests/lifecycle.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: actual-gameplay-${{ matrix.engine }}
+          path: evidence/
